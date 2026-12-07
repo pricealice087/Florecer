@@ -406,3 +406,81 @@ body {
 .word__tip { pointer-events: none; animation: tip-in 0.12s ease-out; }
 .word__tip--error { background: #C0135F; }
 @keyframes tip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
+
+/* --- Word card states --- */
+.wordcard__empty { margin: 0; font-size: 16px; line-height: 1.5; color: #4A5360; }
+.wordcard__loading { font-size: 15px; color: #4A5360; animation: card-pulse 1.2s ease-in-out infinite; }
+.wordcard__error { margin: 0; font-size: 15px; line-height: 1.5; color: #C0135F; }
+.wordcard__line { font-size: 20px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
+.wordcard__ask { color: #FFFFFF; }
+.wordcard__ask:hover { filter: brightness(1.08); }
+.wordcard__retry {
+  height: 40px;
+  border: 1px solid #B8C0CB;
+  border-radius: 12px;
+  background: #FFFFFF;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wordcard p { margin: 0; }
+.word__btn { cursor: pointer; }
+@keyframes card-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .wordcard__loading { animation: none; } }
+
+/* ===== Player layout: fit a laptop screen =====
+   Title spans the top; below it the video column and the sidebar share a top
+   edge. The video is sized from the viewport height so header + video +
+   subtitle card fit on screen (about 100vh - 310px of height for the video). */
+.player { --video-h: max(100vh - 310px, 270px); }
+
+.site-header { min-height: 68px; padding: 10px 32px; gap: 12px 32px; }
+.site-header__input, .site-header__button { height: 44px; }
+.site-header .logo__mark { font-size: 32px; }
+.site-header .logo__word { font-size: 26px; }
+
+.player__main {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--video-h) * 16 / 9)) minmax(300px, 360px);
+  grid-template-rows: auto auto;
+  justify-content: center;
+  gap: 16px 24px;
+  padding: 16px 32px 24px;
+}
+.player__head { grid-column: 1 / -1; }
+.player__title { font-size: 24px; }
+.player__meta { margin-top: 2px; font-size: 13px; }
+
+.player__left { gap: 16px; }
+
+/* Sidebar matches the left column's height; the transcript fills the rest and scrolls. */
+.player__side {
+  gap: 16px;
+  height: 0;
+  min-height: 100%;
+}
+.transcript { flex: 1 1 auto; min-height: 140px; padding: 16px 12px 12px; }
+.transcript__lines { flex: 1 1 auto; min-height: 0; max-height: none; }
+
+.subtitle { padding: 16px 20px; gap: 14px; }
+.subtitle__words {
+  padding-top: 0;
+  font-size: 28px;
+  min-height: calc(2 * 1.3em + 8px); /* room for two lines, so the card doesn't jump */
+  align-content: center;
+}
+.btn { height: 40px; padding: 0 16px; font-size: 14px; }
+
+.wordcard { padding: 18px 20px; gap: 12px; }
+.wordcard__es { font-size: 30px; }
+.wordcard__en { font-size: 17px; }
+.wordcard__ask { height: 42px; }
+
+@media (max-width: 900px) {
+  .player__main { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .site-header { padding: 10px 16px; }
+  .player__side { height: auto; min-height: 0; }
+  .transcript__lines { max-height: 50vh; }
+  .subtitle__words { font-size: 24px; }
+}

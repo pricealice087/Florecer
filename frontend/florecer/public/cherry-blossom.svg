@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Cherry blossom">
+  <defs>
+    <radialGradient id="p" cx="50%" cy="100%" r="100%">
+      <stop offset="0" stop-color="#F0629A"/>
+      <stop offset="0.55" stop-color="#F8A6C6"/>
+      <stop offset="1" stop-color="#FDD3E3"/>
+    </radialGradient>
+    <path id="petal" d="M0,0 C-14,-8 -16,-26 -7,-30 C-4,-32 -1,-30 0,-27 C1,-30 4,-32 7,-30 C16,-26 14,-8 0,0Z" fill="url(#p)" stroke="#E86A9C" stroke-width="1" stroke-linejoin="round"/>
+  </defs>
+  <g transform="translate(32 33)">
+    <use href="#petal"/>
+    <use href="#petal" transform="rotate(72)"/>
+    <use href="#petal" transform="rotate(144)"/>
+    <use href="#petal" transform="rotate(216)"/>
+    <use href="#petal" transform="rotate(288)"/>
+    <circle r="5" fill="#E8548C"/>
+    <g stroke="#C73B78" stroke-width="1.2" stroke-linecap="round">
+      <path d="M0,0 L0,-9"/><path d="M0,0 L8.6,-2.8"/><path d="M0,0 L5.3,7.3"/><path d="M0,0 L-5.3,7.3"/><path d="M0,0 L-8.6,-2.8"/>
+    </g>
+    <g fill="#FFD84D">
+      <circle cx="0" cy="-10" r="1.7"/><circle cx="9.5" cy="-3.1" r="1.7"/><circle cx="5.9" cy="8.1" r="1.7"/><circle cx="-5.9" cy="8.1" r="1.7"/><circle cx="-9.5" cy="-3.1" r="1.7"/>
+    </g>
+  </g>
+</svg>

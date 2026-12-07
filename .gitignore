@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets
+.env
+
+# Node (also covered by frontend/florecer/.gitignore)
+node_modules/
+dist/

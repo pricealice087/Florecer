@@ -6,6 +6,7 @@ import re
 import anthropic
 
 app = FastAPI()
+claude = anthropic.Anthropic()
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,6 +33,10 @@ class LineTranslation(BaseModel):
     translation: str
     explanation: str
 
+# Shape Claude must return for a word definition
+class WordDefinition(BaseModel):
+    translation: str
+    definition: str
 
 def get_video_id(url: str):
     match = re.search(r"(?:v=|youtu\.be/|embed/|shorts/)([\w-]{11})", url)
@@ -56,7 +61,7 @@ def fetch_transcript(video_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-claude = anthropic.Anthropic()
+
 
 def translate_word(line: str, target_word: str) -> str:
     prompt = (
@@ -85,6 +90,34 @@ def translate_word(line: str, target_word: str) -> str:
     if not text:
         raise HTTPException(status_code=502, detail="Translation came back empty.")
     return text
+
+def give_definition(line: str, target_word: str) -> WordDefinition:
+    prompt = (
+        f'Provide a brief definition of the Spanish word "{target_word}" '
+        f'as it is used in this line: "{line}"\n\n'
+        "In 'translation', give the English translation of the word. In 'definition', give a brief definition of the word in Spanish, one or two sentences. "
+    )
+    try:
+        # parse() enforces the WordDefinition schema, so both fields always come back.
+        response = claude.messages.parse(
+            model="claude-haiku-5-5",
+            max_tokens=2048,
+            output_config={"effort": "low"},
+            output_format=WordDefinition,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.RateLimitError:
+        raise HTTPException(status_code=429, detail="Too many definition requests. Try again shortly.")
+    except anthropic.APIStatusError as e:
+        raise HTTPException(status_code=502, detail=f"Definition request failed: {e.message}")
+    except anthropic.APIConnectionError:
+        raise HTTPException(status_code=502, detail="Couldn't reach the definition service.")
+
+    if response.stop_reason == "refusal":
+        raise HTTPException(status_code=422, detail="Couldn't provide a definition for that word.")
+    if response.stop_reason == "max_tokens" or response.parsed_output is None:
+        raise HTTPException(status_code=502, detail="Definition came back incomplete.")
+    return response.parsed_output
 
 def translate_line(line: str) -> LineTranslation:
     prompt = (
@@ -137,3 +170,9 @@ def get_translation(request: TranslationRequest):
 def get_line_translation(request: LineTranslationRequest):
     result = translate_line(request.line)
     return {"translated_line": result.translation, "explanation": result.explanation}
+
+# API endpoint to get definition for single word
+@app.post("/define")
+def get_definition(request: TranslationRequest):
+    definition = give_definition(request.line, request.target_word)
+    return {"translation": definition.translation, "definition": definition.definition}

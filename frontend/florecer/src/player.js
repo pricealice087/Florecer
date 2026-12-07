@@ -1,13 +1,15 @@
 // Video player page: the YouTube video, the current subtitle line, line
-// controls, and a transcript that follows the video.
+// controls, a word card (definition / explain in context), and a transcript
+// that follows the video.
 //
-//   const player = createPlayer({ videoId, lines });
+//   const player = createPlayer({ videoId, lines, apiBase });
 //   container.append(player.element);
 //   ...
 //   player.destroy(); // before removing it from the page
 //
 // `lines` is the backend's transcript: [{ text, start, duration }], in seconds.
-export function createPlayer({ videoId, lines: transcriptLines }) {
+// `apiBase` is the backend's URL, used for /translate, /define and /translate_line.
+export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
   const lines = transcriptLines.slice().sort((a, b) => a.start - b.start);
   let ytPlayer = null;
   let activeIndex = -1;
@@ -18,11 +20,11 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
   element.className = "player";
   element.innerHTML = `
     <main class="player__main">
+      <div class="player__head">
+        <h1 class="player__title">Loading video…</h1>
+        <div class="player__meta"></div>
+      </div>
       <section class="player__left">
-        <div>
-          <h1 class="player__title">Loading video…</h1>
-          <div class="player__meta"></div>
-        </div>
         <div class="video"><div class="video__mount"></div></div>
         <div class="card subtitle">
           <div class="subtitle__words"></div>
@@ -34,6 +36,7 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
         </div>
       </section>
       <aside class="player__side">
+        <div class="card wordcard" aria-live="polite"></div>
         <div class="card transcript">
           <div class="label">Transcript</div>
           <div class="transcript__lines"></div>
@@ -46,25 +49,18 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
   const metaEl = element.querySelector(".player__meta");
   const mountEl = element.querySelector(".video__mount");
   const wordsEl = element.querySelector(".subtitle__words");
+  const cardEl = element.querySelector(".wordcard");
   const linesEl = element.querySelector(".transcript__lines");
+
+  const post = (path, payload) => cachedPost(apiBase + path, payload);
 
   // --- Transcript list ---------------------------------------------------
   linesEl.replaceChildren(
     ...lines.map((line, i) => {
-      const button = document.createElement("button");
+      const button = el("button", "line");
       button.type = "button";
-      button.className = "line";
       button.dataset.index = i;
-
-      const time = document.createElement("span");
-      time.className = "line__time";
-      time.textContent = formatTime(line.start);
-
-      const text = document.createElement("span");
-      text.className = "line__text";
-      text.textContent = line.text;
-
-      button.append(time, text);
+      button.append(el("span", "line__time", formatTime(line.start)), el("span", "line__text", line.text));
       return button;
     })
   );
@@ -81,6 +77,25 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
     if (action === "next") seekToLine(Math.min(lines.length - 1, activeIndex + 1));
   });
 
+  // --- Subtitle words: hover to translate, click for the word card ---------
+  wordsEl.addEventListener("mouseover", (e) => showWordTip(e.target.closest(".word__btn")));
+  wordsEl.addEventListener("focusin", (e) => showWordTip(e.target.closest(".word__btn")));
+  wordsEl.addEventListener("mouseout", (e) => {
+    if (!e.relatedTarget?.closest?.(".word")) hideWordTip();
+  });
+  wordsEl.addEventListener("focusout", hideWordTip);
+  wordsEl.addEventListener("click", (e) => {
+    const wordBtn = e.target.closest(".word__btn");
+    if (wordBtn) pickWord(wordBtn);
+  });
+  wordsEl.addEventListener("keydown", (e) => {
+    const wordBtn = e.target.closest(".word__btn");
+    if (wordBtn && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      pickWord(wordBtn);
+    }
+  });
+
   // --- Current line --------------------------------------------------------
   function setActiveLine(index) {
     const lineEls = linesEl.children;
@@ -91,17 +106,16 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
 
     metaEl.textContent = `Spanish subtitles · Line ${Math.max(index, 0) + 1} of ${lines.length}`;
 
+    hideWordTip();
     const text = index >= 0 ? lines[index].text : "";
     wordsEl.replaceChildren(
       ...text
         .split(/\s+/)
         .filter(Boolean)
         .map((word) => {
-          const outer = document.createElement("span");
-          outer.className = "word";
-          const inner = document.createElement("span");
-          inner.className = "word__btn";
-          inner.textContent = word;
+          const outer = el("span", "word");
+          const inner = el("span", "word__btn", word);
+          inner.tabIndex = 0; // keyboard users can focus a word to translate it
           outer.append(inner);
           return outer;
         })
@@ -109,12 +123,12 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
 
     if (index < 0) return;
 
-    const el = lineEls[index];
-    el.classList.add("is-active");
+    const lineEl = lineEls[index];
+    lineEl.classList.add("is-active");
 
     // Scroll only the transcript list, not the whole page.
     linesEl.scrollTo({
-      top: el.offsetTop - linesEl.clientHeight / 2 + el.clientHeight / 2,
+      top: lineEl.offsetTop - linesEl.clientHeight / 2 + lineEl.clientHeight / 2,
       behavior: "smooth",
     });
   }
@@ -124,6 +138,121 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
     ytPlayer.seekTo(lines[index].start, true);
     ytPlayer.playVideo();
     setActiveLine(index);
+  }
+
+  // --- Hover translation tooltip -------------------------------------------
+  let hoverTimer = null;
+  let tipWord = null; // the .word__btn whose tooltip is showing
+
+  function showWordTip(wordBtn) {
+    if (!wordBtn || wordBtn === tipWord) return;
+    hideWordTip();
+
+    const word = cleanWord(wordBtn.textContent);
+    const line = lines[activeIndex]?.text;
+    if (!word || !line) return;
+
+    tipWord = wordBtn;
+    // Short delay so sweeping the mouse across the line doesn't fire a request per word.
+    hoverTimer = setTimeout(() => {
+      const tip = el("span", "word__tip", "…");
+      tip.setAttribute("role", "tooltip");
+      wordBtn.parentElement.append(tip);
+
+      post("/translate", { line, target_word: word })
+        .then((body) => { tip.textContent = body.translated_word; })
+        .catch((error) => {
+          tip.textContent = error.message;
+          tip.classList.add("word__tip--error");
+        });
+    }, 150);
+  }
+
+  function hideWordTip() {
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+    tipWord?.parentElement?.querySelector(".word__tip")?.remove();
+    tipWord = null;
+  }
+
+  // --- Word card: definition / explain in context ----------------------------
+  let cardToken = 0; // ignores responses for a word that is no longer selected
+  let picked = null; // { word, line }
+
+  function setCard(...children) {
+    cardEl.replaceChildren(...children);
+  }
+
+  function renderCardEmpty() {
+    setCard(
+      el("div", "label", "Word"),
+      el("p", "wordcard__empty", "Click any word in the subtitle for its definition.")
+    );
+  }
+
+  function renderCardLoading(label, heading) {
+    setCard(el("div", "label", label), heading, el("div", "wordcard__loading", "Thinking…"));
+  }
+
+  function renderCardError(label, heading, message, retry) {
+    const button = el("button", "wordcard__retry", "Try again");
+    button.type = "button";
+    button.addEventListener("click", retry);
+    setCard(el("div", "label", label), heading, el("p", "wordcard__error", message), button);
+  }
+
+  function pickWord(wordBtn) {
+    const word = cleanWord(wordBtn.textContent);
+    const line = lines[activeIndex]?.text;
+    if (!word || !line) return;
+
+    wordsEl.querySelectorAll(".word__btn.is-picked").forEach((b) => b.classList.remove("is-picked"));
+    wordBtn.classList.add("is-picked");
+    picked = { word, line };
+    showDefinition();
+  }
+
+  function showDefinition() {
+    const { word, line } = picked;
+    const token = ++cardToken;
+    renderCardLoading("Word", el("div", "wordcard__es", word));
+
+    post("/define", { line, target_word: word })
+      .then(({ translation, definition }) => {
+        if (token !== cardToken) return;
+        const ask = el("button", "wordcard__ask", "Explain in Context");
+        ask.type = "button";
+        ask.addEventListener("click", showLineExplanation);
+        const head = el("div");
+        head.append(el("div", "wordcard__es", word), el("div", "wordcard__en", translation));
+        setCard(el("div", "label", "Word"), head, el("p", "wordcard__note", definition), ask);
+      })
+      .catch((error) => {
+        if (token !== cardToken) return;
+        renderCardError("Word", el("div", "wordcard__es", word), error.message, showDefinition);
+      });
+  }
+
+  function showLineExplanation() {
+    const { line } = picked;
+    const token = ++cardToken;
+    const quote = () => el("div", "wordcard__line", `“${line}”`);
+    renderCardLoading("In context", quote());
+
+    post("/translate_line", { line })
+      .then(({ translated_line, explanation }) => {
+        if (token !== cardToken) return;
+        setCard(
+          el("div", "label", "In context"),
+          quote(),
+          el("div", "wordcard__en", translated_line),
+          el("p", "wordcard__note", explanation)
+        );
+      })
+      .catch((error) => {
+        if (token !== cardToken) return;
+        renderCardError("In context", quote(), error.message, showLineExplanation);
+      });
   }
 
   // --- Sync with the video -------------------------------------------------
@@ -186,11 +315,14 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
     });
   });
 
+  renderCardEmpty();
   setActiveLine(-1);
 
   function destroy() {
     destroyed = true;
+    cardToken++;
     stopSync();
+    hideWordTip();
     if (ytPlayer && typeof ytPlayer.destroy === "function") ytPlayer.destroy();
     ytPlayer = null;
   }
@@ -198,10 +330,51 @@ export function createPlayer({ videoId, lines: transcriptLines }) {
   return { element, destroy };
 }
 
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
 function formatTime(seconds) {
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+// Strip surrounding punctuation like "¿Qué," -> "Qué"
+function cleanWord(word) {
+  return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
+// POST JSON to the backend, caching the result by URL + body (shared across
+// players, so revisiting a word or line is instant). Failed requests are
+// dropped from the cache so the next try goes out again.
+const responses = new Map();
+function cachedPost(url, payload) {
+  const key = url + JSON.stringify(payload);
+  if (!responses.has(key)) {
+    const request = fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(typeof body.detail === "string" ? body.detail : "Request failed");
+        }
+        return body;
+      })
+      .catch((error) => {
+        responses.delete(key);
+        if (error instanceof TypeError) throw new Error("Couldn't reach the server");
+        throw error;
+      });
+    responses.set(key, request);
+  }
+  return responses.get(key);
 }
 
 // Loads YouTube's IFrame Player API once and shares it between players.
