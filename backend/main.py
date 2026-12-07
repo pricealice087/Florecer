@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from youtube_transcript_api import YouTubeTranscriptApi
 import re
+import anthropic
 
 app = FastAPI()
 
@@ -13,9 +14,24 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+# Pydantic model for request body
 class TranscriptRequest(BaseModel):
     url: str
+
+# Pydantic model for translation request
+class TranslationRequest(BaseModel):
+    line: str
+    target_word: str
+
+# Pydantic model for line translation request
+class LineTranslationRequest(BaseModel):
+    line: str
+
+# Shape Claude must return for a line translation
+class LineTranslation(BaseModel):
+    translation: str
+    explanation: str
+
 
 def get_video_id(url: str):
     match = re.search(r"(?:v=|youtu\.be/|embed/|shorts/)([\w-]{11})", url)
@@ -40,6 +56,66 @@ def fetch_transcript(video_id: str):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+claude = anthropic.Anthropic()
+
+def translate_word(line: str, target_word: str) -> str:
+    prompt = (
+        f'Translate the Spanish word "{target_word}" into English, '
+        f'as it is used in this line: "{line}"\n\n'
+        "Respond with only the English translation, one word, or up to 3 words "
+        "if necessary. Do not include any other text or explanation."
+    )
+    try:
+        response = claude.messages.create(
+            model="claude-haiku-5-5",
+            max_tokens=1024,
+            output_config={"effort": "low"},
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.RateLimitError:
+        raise HTTPException(status_code=429, detail="Too many translation requests. Try again shortly.")
+    except anthropic.APIStatusError as e:
+        raise HTTPException(status_code=502, detail=f"Translation failed: {e.message}")
+    except anthropic.APIConnectionError:
+        raise HTTPException(status_code=502, detail="Couldn't reach the translation service.")
+
+    if response.stop_reason == "refusal":
+        raise HTTPException(status_code=422, detail="Couldn't translate that word.")
+    text = "".join(block.text for block in response.content if block.type == "text").strip()
+    if not text:
+        raise HTTPException(status_code=502, detail="Translation came back empty.")
+    return text
+
+def translate_line(line: str) -> LineTranslation:
+    prompt = (
+        f'Translate this Spanish line into natural English:\n"{line}"\n\n'
+        "In `translation`, give only the English translation. In `explanation`, "
+        "give a brief note for a Spanish learner (idioms, slang, or grammar worth "
+        "noticing) in one or two sentences."
+    )
+    try:
+        # parse() enforces the LineTranslation schema and returns it validated.
+        response = claude.messages.parse(
+            model="claude-haiku-5-5",
+            max_tokens=2048,
+            output_config={"effort": "low"},
+            output_format=LineTranslation,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except anthropic.RateLimitError:
+        raise HTTPException(status_code=429, detail="Too many translation requests. Try again shortly.")
+    except anthropic.APIStatusError as e:
+        raise HTTPException(status_code=502, detail=f"Translation failed: {e.message}")
+    except anthropic.APIConnectionError:
+        raise HTTPException(status_code=502, detail="Couldn't reach the translation service.")
+
+    if response.stop_reason == "refusal":
+        raise HTTPException(status_code=422, detail="Couldn't translate that line.")
+    if response.stop_reason == "max_tokens" or response.parsed_output is None:
+        raise HTTPException(status_code=502, detail="Translation came back incomplete.")
+    return response.parsed_output
+
+# API endpoint to get transcript
 @app.post("/transcript")
 def get_transcript(request: TranscriptRequest):
     video_id = get_video_id(request.url)
@@ -49,3 +125,15 @@ def get_transcript(request: TranscriptRequest):
         "videoId": video_id,
         "lines": lines,
     }
+
+# API endpoint to get translation for single word
+@app.post("/translate")
+def get_translation(request: TranslationRequest):
+    translated_word = translate_word(request.line, request.target_word)
+    return {"translated_word": translated_word}
+
+# API endpoint to get translation for entire line
+@app.post("/translate_line")
+def get_line_translation(request: LineTranslationRequest):
+    result = translate_line(request.line)
+    return {"translated_line": result.translation, "explanation": result.explanation}

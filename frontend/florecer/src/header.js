@@ -6,9 +6,12 @@
 //   header.setLoading(true);  header.setError("Something went wrong");
 export function createHeader({ onHome, onLoad, url = "" } = {}) {
   const element = document.createElement("header");
-  element.className = "site-header";
+  element.className = "app-header site-header";
   element.innerHTML = `
-    <a class="site-header__name" href="/">Florecer</a>
+    <a class="logo" href="/" aria-label="Florecer home">
+      <span class="logo__mark" aria-hidden="true">🌸</span>
+      <span class="logo__word">Florecer</span>
+    </a>
     <form class="site-header__form" novalidate>
       <label for="header-url" class="visually-hidden">YouTube video URL</label>
       <input
@@ -23,7 +26,7 @@ export function createHeader({ onHome, onLoad, url = "" } = {}) {
     </form>
   `;
 
-  const nameLink = element.querySelector(".site-header__name");
+  const nameLink = element.querySelector(".logo");
   const form = element.querySelector(".site-header__form");
   const input = element.querySelector(".site-header__input");
   const button = element.querySelector(".site-header__button");

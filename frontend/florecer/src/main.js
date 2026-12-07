@@ -1,12 +1,17 @@
 import "./style.css";
+import { createHeader } from "./header.js";
 
-const API_URL = "http://localhost:8000/transcript";
+const API_BASE = "http://localhost:8000";
+const API_URL = `${API_BASE}/transcript`;
+const TRANSLATE_URL = `${API_BASE}/translate`;
 const app = document.querySelector("#app");
 
 let player = null;
 let lines = [];
 let activeIndex = -1;
 let syncTimer = null;
+let header = null; // player-page header (search form), when shown
+let currentUrl = "";
 let requestId = 0; // ignores responses from requests that are no longer current
 
 // --- Routing -------------------------------------------------------------
@@ -36,13 +41,15 @@ app.addEventListener("click", (e) => {
 function renderHome({ url = "", error = "" } = {}) {
   requestId++;
   teardownPlayer();
+  header = null;
   document.title = "Florecer";
 
   app.innerHTML = `
     <div class="home">
-      <header class="home__header">
-        <a class="home__logo" href="/" data-home>
-          <span class="home__logo-dot"></span>Florecer
+      <header class="app-header app-header--home">
+        <a class="logo" href="/" data-home aria-label="Florecer home">
+          <span class="logo__mark" aria-hidden="true">🌸</span>
+          <span class="logo__word">Florecer</span>
         </a>
       </header>
       <main class="home__main">
@@ -96,6 +103,7 @@ function setHomeLoading(loading) {
 async function start(url) {
   const token = ++requestId;
   setHomeLoading(true);
+  header?.setLoading(true);
 
   try {
     const data = await fetchTranscript(url);
@@ -104,9 +112,16 @@ async function start(url) {
     const sorted = (data.lines || []).slice().sort((a, b) => a.start - b.start);
     if (!sorted.length) throw new Error("This video has no Spanish transcript.");
 
+    currentUrl = url;
     renderPlayer(data.videoId, sorted, token);
   } catch (error) {
     if (token !== requestId) return;
+    if (header) {
+      // Loaded from the player header: keep the current video, show the error there.
+      header.setLoading(false);
+      header.setError(error.message);
+      return;
+    }
     renderHome({ url, error: error.message });
   }
 }
@@ -139,16 +154,12 @@ async function fetchTranscript(url) {
 
 // --- Player --------------------------------------------------------------
 function renderPlayer(videoId, transcriptLines, token) {
+  teardownPlayer();
   lines = transcriptLines;
   activeIndex = -1;
 
   app.innerHTML = `
     <div class="player">
-      <header class="player__header">
-        <a class="home__logo" href="/" data-home>
-          <span class="home__logo-dot"></span>Florecer
-        </a>
-      </header>
       <main class="player__main">
         <section class="player__left">
           <div>
@@ -174,6 +185,16 @@ function renderPlayer(videoId, transcriptLines, token) {
       </main>
     </div>
   `;
+
+  header = createHeader({
+    url: currentUrl,
+    onHome: navigateHome,
+    onLoad: (value) => {
+      history.pushState({}, "", "/?url=" + encodeURIComponent(value));
+      start(value);
+    },
+  });
+  app.querySelector(".player").prepend(header.element);
 
   const linesEl = app.querySelector("#lines");
   linesEl.replaceChildren(
@@ -201,6 +222,14 @@ function renderPlayer(videoId, transcriptLines, token) {
     if (line) seekToLine(Number(line.dataset.index));
   });
 
+  const wordsEl = app.querySelector("#words");
+  wordsEl.addEventListener("mouseover", (e) => showWordTip(e.target.closest(".word__btn")));
+  wordsEl.addEventListener("focusin", (e) => showWordTip(e.target.closest(".word__btn")));
+  wordsEl.addEventListener("mouseout", (e) => {
+    if (!e.relatedTarget?.closest?.(".word")) hideWordTip();
+  });
+  wordsEl.addEventListener("focusout", hideWordTip);
+
   app.querySelector(".controls").addEventListener("click", (e) => {
     const action = e.target.closest("[data-action]")?.dataset.action;
     if (action === "prev") seekToLine(Math.max(0, activeIndex - 1));
@@ -225,6 +254,7 @@ function setActiveLine(index) {
   app.querySelector("#meta").textContent =
     `Spanish subtitles · Line ${shown + 1} of ${lines.length}`;
 
+  hideWordTip();
   const text = index >= 0 ? lines[index].text : "";
   app.querySelector("#words").replaceChildren(
     ...text
@@ -235,6 +265,7 @@ function setActiveLine(index) {
         outer.className = "word";
         const inner = document.createElement("span");
         inner.className = "word__btn";
+        inner.tabIndex = 0; // keyboard users can focus a word to translate it
         inner.textContent = word;
         outer.append(inner);
         return outer;
@@ -252,6 +283,73 @@ function setActiveLine(index) {
     top: el.offsetTop - list.clientHeight / 2 + el.clientHeight / 2,
     behavior: "smooth",
   });
+}
+
+// --- Word translation on hover -------------------------------------------
+const translations = new Map(); // "line\u0000word" -> Promise<string>
+let hoverTimer = null;
+let tipWord = null; // the .word__btn whose tooltip is showing
+
+// Strip surrounding punctuation like "¿Qué," -> "Qué"
+function cleanWord(word) {
+  return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
+function translateWord(line, word) {
+  const key = `${line}\u0000${word.toLowerCase()}`;
+  if (!translations.has(key)) {
+    const request = fetch(TRANSLATE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ line, target_word: word }),
+    })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(typeof body.detail === "string" ? body.detail : "Translation failed");
+        }
+        return body.translated_word;
+      })
+      .catch((error) => {
+        translations.delete(key); // let a later hover retry
+        throw error;
+      });
+    translations.set(key, request);
+  }
+  return translations.get(key);
+}
+
+function showWordTip(wordBtn) {
+  if (!wordBtn || wordBtn === tipWord) return;
+  hideWordTip();
+
+  const word = cleanWord(wordBtn.textContent);
+  const line = lines[activeIndex]?.text;
+  if (!word || !line) return;
+
+  tipWord = wordBtn;
+  // Short delay so sweeping the mouse across the line doesn't fire a request per word.
+  hoverTimer = setTimeout(() => {
+    const tip = document.createElement("span");
+    tip.className = "word__tip";
+    tip.setAttribute("role", "tooltip");
+    tip.textContent = "…";
+    wordBtn.parentElement.append(tip);
+
+    translateWord(line, word)
+      .then((text) => { tip.textContent = text; })
+      .catch((error) => {
+        tip.textContent = error.message === "Failed to fetch" ? "Couldn't reach the server" : error.message;
+        tip.classList.add("word__tip--error");
+      });
+  }, 150);
+}
+
+function hideWordTip() {
+  clearTimeout(hoverTimer);
+  hoverTimer = null;
+  tipWord?.parentElement?.querySelector(".word__tip")?.remove();
+  tipWord = null;
 }
 
 function seekToLine(index) {

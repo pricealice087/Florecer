@@ -280,56 +280,49 @@ body {
 .word__btn:hover { background: #F91F88; }
 .transcript__lines { position: relative; max-height: 60vh; overflow-y: auto; }
 
-/* --- Site header (header.js) --- */
+/* --- Header search form (header.js) --- */
 .site-header {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 16px 32px;
-  padding: 20px 40px;
-  background: #FFFFFF;
-  border-bottom: 1px solid #DDE2E8;
-}
-
-.site-header__name {
-  font-weight: 800;
-  font-size: 22px;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  text-decoration: none;
+  gap: 16px 40px;
 }
 
 .site-header__form {
   flex: 1 1 420px;
-  max-width: 640px;
+  max-width: 680px;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 6px 10px;
   margin: 0;
 }
 
 .site-header__input {
-  flex: 1 1 200px;
+  flex: 1 1 220px;
   min-width: 0;
-  height: 44px;
-  padding: 0 18px;
+  height: 50px;
+  padding: 0 22px;
   border: 1.5px solid var(--ink);
   border-radius: 999px;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--ink);
   background: #FFFFFF;
 }
 
+.site-header__input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px rgba(249, 31, 136, 0.18);
+}
+
 .site-header__button {
-  height: 44px;
-  padding: 0 22px;
+  height: 50px;
+  padding: 0 26px;
   border: 0;
   border-radius: 999px;
   background: var(--accent);
   color: #FFFFFF;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -339,13 +332,77 @@ body {
 .site-header__error {
   flex: 1 1 100%;
   margin: 0;
-  padding-left: 18px;
+  padding-left: 22px;
   font-size: 14px;
   color: #C0135F;
 }
 
 .site-header__error:empty { display: none; }
 
-@media (max-width: 720px) {
-  .site-header { padding: 16px; }
+/* --- App header + 🌸 Florecer logo --- */
+.app-header {
+  display: flex;
+  align-items: center;
+  min-height: 88px;
+  padding: 18px 40px;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #F3D3E3;
+  box-shadow: 0 6px 24px -18px rgba(249, 31, 136, 0.45);
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
+
+/* On the home page the header sits on the open white page, aligned with the hero */
+.app-header--home {
+  position: static;
+  min-height: 104px;
+  padding: 28px 80px;
+  background: transparent;
+  backdrop-filter: none;
+  border-bottom: 0;
+  box-shadow: none;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: 999px;
+}
+
+.logo:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 6px;
+}
+
+.logo__mark {
+  font-size: 38px;
+  line-height: 1;
+}
+
+.logo__word {
+  font-weight: 800;
+  font-size: 30px;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 55%, var(--accent) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (max-width: 720px) {
+  .app-header, .app-header--home { min-height: 72px; padding: 14px 24px; }
+  .logo__mark { font-size: 30px; }
+  .logo__word { font-size: 24px; }
+}
+
+/* --- Hover translations --- */
+.word__btn:focus-visible { outline: 2px solid #F91F88; outline-offset: 2px; }
+.word__tip { pointer-events: none; animation: tip-in 0.12s ease-out; }
+.word__tip--error { background: #C0135F; }
+@keyframes tip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
