@@ -4,9 +4,11 @@ from pydantic import BaseModel
 from youtube_transcript_api import YouTubeTranscriptApi
 import re
 import anthropic
+import db
 
 app = FastAPI()
 claude = anthropic.Anthropic()
+db.init_db()  # creates backend/florecer.db and the words table if missing
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,6 +34,19 @@ class LineTranslationRequest(BaseModel):
 class LineTranslation(BaseModel):
     translation: str
     explanation: str
+
+# Pydantic model for saving a clicked word
+class SavedWordRequest(BaseModel):
+    word: str
+    translation: str
+    definition: str
+    line: str
+    video_id: str
+
+# Pydantic model for recording a watched video
+class SavedVideoRequest(BaseModel):
+    video_id: str
+    title: str = ""
 
 # Shape Claude must return for a word definition
 class WordDefinition(BaseModel):
@@ -176,3 +191,48 @@ def get_line_translation(request: LineTranslationRequest):
 def get_definition(request: TranslationRequest):
     definition = give_definition(request.line, request.target_word)
     return {"translation": definition.translation, "definition": definition.definition}
+
+# --- Saved words (local SQLite database) ------------------------------------
+
+# Save a clicked word, or bump its click count if it's already saved
+@app.post("/words")
+def save_word(request: SavedWordRequest):
+    return db.save_word(
+        request.word.strip(),
+        request.translation,
+        request.definition,
+        request.line,
+        request.video_id,
+    )
+
+# List saved words, most recently clicked first
+@app.get("/words")
+def get_words():
+    return {"words": db.list_words()}
+
+# Remove a saved word
+@app.delete("/words/{word_id}")
+def remove_word(word_id: int):
+    if not db.delete_word(word_id):
+        raise HTTPException(status_code=404, detail="Word not found")
+    return {"deleted": word_id}
+
+
+# --- Video history (local SQLite database) ----------------------------------
+
+# Record that a video was opened (adds it, or bumps times_opened / last_accessed)
+@app.post("/videos")
+def save_video(request: SavedVideoRequest):
+    return db.save_video(request.video_id, request.title.strip())
+
+# List watched videos, most recently accessed first
+@app.get("/videos")
+def get_videos():
+    return {"videos": db.list_videos()}
+
+# Remove a video from the history
+@app.delete("/videos/{row_id}")
+def remove_video(row_id: int):
+    if not db.delete_video(row_id):
+        raise HTTPException(status_code=404, detail="Video not found")
+    return {"deleted": row_id}

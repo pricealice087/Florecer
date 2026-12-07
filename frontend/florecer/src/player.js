@@ -213,6 +213,7 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
 
     post("/define", { line, target_word: word })
       .then(({ translation, definition }) => {
+        saveWord({ word, translation, definition, line, video_id: videoId });
         if (token !== cardToken) return;
         const ask = el("button", "wordcard__ask", "Explain in Context");
         ask.type = "button";
@@ -247,6 +248,21 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
         if (token !== cardToken) return;
         renderCardError("In context", quote(), error.message, showLineExplanation);
       });
+  }
+
+  // Record the click in the backend's saved-words database. Not cached, so
+  // every click counts. Saving is best-effort: a failure shouldn't disturb the card.
+  function saveWord(entry) {
+    saveToBackend("/words", entry);
+  }
+
+  // Best-effort POST for history/records: failures are ignored.
+  function saveToBackend(path, payload) {
+    fetch(apiBase + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
   }
 
   // --- Sync with the video -------------------------------------------------
@@ -297,6 +313,7 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
             titleEl.textContent = title;
             document.title = `${title} · Florecer`;
           }
+          saveToBackend("/videos", { video_id: videoId, title: title || "" });
         },
         onStateChange: (e) => {
           if (e.data === YT.PlayerState.PLAYING) startSync();
