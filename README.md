@@ -18,6 +18,11 @@ This is a personal webapp designed to help native English speakers watch YouTube
   a short note on idioms, slang or grammar worth noticing.
 - Load another video from the search bar in the header without going back to
   the home page.
+- **My Words** (`/words`) lists every word you've clicked, with its
+  translation, definition, the line you saw it in, and a link back to the
+  video.
+- **History** (`/history`) lists the videos you've watched, with thumbnails
+  and when you last watched each one.
 - Accepts `youtube.com/watch?v=`, `youtu.be/`, `/embed/` and `/shorts/` links.
 - The player page is sized to fit a laptop screen without scrolling.
 
@@ -27,12 +32,16 @@ This is a personal webapp designed to help native English speakers watch YouTube
 learn-spanish/
 ├── backend/                  FastAPI server: transcripts and Claude-powered translations
 │   ├── main.py
-│   └── requirements.txt
+│   ├── db.py                 SQLite storage: clicked words and video history
+│   ├── requirements.txt
+│   ├── requirements-dev.txt  Adds pytest for the tests
+│   └── tests/                pytest suite (Claude and YouTube are faked)
 └── frontend/florecer/        Vite frontend (plain JavaScript)
     ├── index.html
     └── src/
         ├── main.js           Routing, home page, loading transcripts
-        ├── header.js         Player-page header: logo and YouTube link form
+        ├── header.js         Header: logo, YouTube link form, My Words / History links
+        ├── pages.js          My Words and History pages
         ├── player.js         Video, subtitles, word card, hover translations, transcript
         └── style.css
 ```
@@ -148,6 +157,93 @@ response always has both fields. They return `429` when rate limited, `422`
 if Claude declines the request, and `502` if the Claude API call fails or
 returns an incomplete answer.
 
+### Saved words
+
+Every word you click is saved in a local SQLite database,
+`backend/florecer.db`, which is created automatically the first time the
+backend starts. Each word is stored once, case-insensitively. Clicking it
+again increases `times_clicked` and updates the line, video, translation and
+definition to the latest click. The database file is in `.gitignore`.
+
+- `POST /words` saves a click. The frontend sends this after each definition
+  loads.
+
+  ```json
+  {
+    "word": "playa",
+    "translation": "beach",
+    "definition": "Franja de arena...",
+    "line": "Vamos a la playa mañana.",
+    "video_id": "VIDEO_ID"
+  }
+  ```
+
+- `GET /words` lists saved words, most recently clicked first:
+
+  ```json
+  {
+    "words": [
+      {
+        "id": 1, "word": "playa", "translation": "beach",
+        "definition": "Franja de arena...", "line": "Vamos a la playa mañana.",
+        "video_id": "VIDEO_ID", "times_clicked": 2,
+        "first_clicked": "2026-12-07 14:27:10", "last_clicked": "2026-12-07 14:31:02"
+      }
+    ]
+  }
+  ```
+
+- `DELETE /words/{id}` removes a word. Returns `404` if there's no word with
+  that id.
+
+### Video history
+
+The same database keeps a history of the videos you've watched. Each video is
+stored once. Opening it again increases `times_opened` and updates
+`last_accessed`. The frontend records a video when the YouTube player
+finishes loading, because that's when the video's title is known.
+
+- `POST /videos` records a visit: `{ "video_id": "VIDEO_ID", "title": "Video title" }`.
+  If `title` is empty, a title already saved for that video is kept.
+- `GET /videos` lists videos, most recently accessed first:
+
+  ```json
+  {
+    "videos": [
+      {
+        "id": 1, "video_id": "VIDEO_ID", "title": "Video title",
+        "times_opened": 2,
+        "first_accessed": "2026-12-07 14:31:42", "last_accessed": "2026-12-07 15:02:10"
+      }
+    ]
+  }
+  ```
+
+- `DELETE /videos/{id}` removes a video from the history. Returns `404` if
+  there's no video with that id.
+
+Times are stored in UTC.
+
+## Testing
+
+The backend has a pytest suite in `backend/tests/`. The tests replace the
+Claude API and YouTube with fakes, so they need no API key, make no network
+calls and cost nothing. Each test uses its own temporary database, so your
+`florecer.db` is never touched.
+
+```bash
+cd backend
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+- `test_transcript.py`: YouTube URL parsing, transcript fetching and `/transcript`.
+- `test_translation.py`: `translate_word`, `give_definition` and
+  `translate_line`, including how refusals, rate limits, API errors and
+  incomplete answers become HTTP errors, and their endpoints.
+- `test_db.py`: the saved-words and video-history database and the `/words`
+  and `/videos` endpoints.
+
 ## Notes and limitations
 
 - The video must have Spanish captions, either uploaded or auto-generated.
@@ -158,11 +254,17 @@ returns an incomplete answer.
   because the page checks the playback time 5 times a second.
 - YouTube sometimes blocks transcript requests from cloud servers
 - YouTube captions may be auto-generated, and may contain innacuracies.
+- Translation currently takes a few seconds to get a response back. Translating each word ahead of time and cacheing the response is an option but in real use the portion of words users need to translate is much smaller than the portion of words they already know, making this not worth the cost. 
 
 ## Future Steps
 
-This is currently the first iteration. In the future, I want to add:
+I just added:
 
 - A database of previously clicked words, to note vocabulary to practice
 - A history tab to find recently watched videos
 - Ability to export vocabulary to 3rd party flash card services, such as Quizlet
+
+In the future I want to add:
+- Photos and GIFs to the repo
+- A model evaluation of Claude Haiku, especially evaluating reigonal slang across different dialects
+- Cache hit and cost per video metrics

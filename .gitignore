@@ -10,3 +10,6 @@ venv/
 # Node (also covered by frontend/florecer/.gitignore)
 node_modules/
 dist/
+
+# Local database
+*.db

@@ -1,54 +1,85 @@
 import "./style.css";
 import { createHeader } from "./header.js";
 import { createPlayer } from "./player.js";
+import { createWordsPage, createHistoryPage } from "./pages.js";
 
 const API_BASE = "http://localhost:8000";
 const API_URL = `${API_BASE}/transcript`;
 const app = document.querySelector("#app");
 
 let player = null; // the createPlayer() instance, when the player page is shown
-let header = null; // player-page header (search form), when shown
+let page = null; // the My Words / History page instance, when shown
+let header = null; // header with the "Load Video" form, when shown (player, My Words, History)
 let currentUrl = "";
 let requestId = 0; // ignores responses from requests that are no longer current
 
 // --- Routing -------------------------------------------------------------
-// "/" shows the home page; "/?url=<youtube link>" loads that video
+// "/"         home page
+// "/?url=..." loads that YouTube video in the player
+// "/words"    My Words
+// "/history"  History
 function route() {
+  if (location.pathname === "/words") return renderListPage("/words", createWordsPage, "My Words");
+  if (location.pathname === "/history") return renderListPage("/history", createHistoryPage, "History");
+
   const url = new URLSearchParams(location.search).get("url");
   renderHome({ url: url || "" });
   if (url) start(url);
 }
 
-function navigateHome() {
-  history.pushState({}, "", "/");
+function navigate(href) {
+  history.pushState({}, "", href);
   route();
+  window.scrollTo(0, 0);
 }
 
 window.addEventListener("popstate", route);
 
+// Any link marked data-nav is handled in the app instead of reloading the page.
 app.addEventListener("click", (e) => {
-  const homeLink = e.target.closest("[data-home]");
-  if (homeLink) {
-    e.preventDefault();
-    navigateHome();
-  }
+  const link = e.target.closest("a[data-nav]");
+  if (!link) return;
+  // Let ctrl/cmd/shift-click open a new tab or window as usual.
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  navigate(link.getAttribute("href"));
 });
+
+// Load a video from a header form: go to the player route for that link.
+function loadFromHeader(value) {
+  history.pushState({}, "", "/?url=" + encodeURIComponent(value));
+  start(value);
+}
+
+function teardown() {
+  requestId++;
+  teardownPlayer();
+  page?.destroy();
+  page = null;
+  header = null;
+}
+
+// --- My Words / History ----------------------------------------------------
+function renderListPage(path, createPage, title) {
+  teardown();
+  document.title = `${title} · Florecer`;
+
+  header = createHeader({ onLoad: loadFromHeader, active: path });
+  page = createPage({ apiBase: API_BASE });
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "list-shell";
+  wrapper.append(header.element, page.element);
+  app.replaceChildren(wrapper);
+}
 
 // --- Home ----------------------------------------------------------------
 function renderHome({ url = "", error = "" } = {}) {
-  requestId++;
-  teardownPlayer();
-  header = null;
+  teardown();
   document.title = "Florecer";
 
   app.innerHTML = `
     <div class="home">
-      <header class="app-header app-header--home">
-        <a class="logo" href="/" data-home aria-label="Florecer home">
-          <span class="logo__mark" aria-hidden="true">🌸</span>
-          <span class="logo__word">Florecer</span>
-        </a>
-      </header>
       <main class="home__main">
         <div class="home__intro">
           <h1 class="home__title">Practice Spanish from any YouTube video</h1>
@@ -71,6 +102,9 @@ function renderHome({ url = "", error = "" } = {}) {
       </main>
     </div>
   `;
+
+  // Home has its own big form, so its header is just the logo and nav.
+  app.querySelector(".home").prepend(createHeader({ form: false, variant: "home" }).element);
 
   const form = app.querySelector(".home__form");
   const input = app.querySelector("#video-url");
@@ -151,16 +185,9 @@ async function fetchTranscript(url) {
 
 // --- Player --------------------------------------------------------------
 function renderPlayer(videoId, lines) {
-  teardownPlayer();
+  teardown();
 
-  header = createHeader({
-    url: currentUrl,
-    onHome: navigateHome,
-    onLoad: (value) => {
-      history.pushState({}, "", "/?url=" + encodeURIComponent(value));
-      start(value);
-    },
-  });
+  header = createHeader({ url: currentUrl, onLoad: loadFromHeader });
   player = createPlayer({ videoId, lines, apiBase: API_BASE });
   player.element.prepend(header.element);
   app.replaceChildren(player.element);

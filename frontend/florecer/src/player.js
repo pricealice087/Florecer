@@ -141,7 +141,6 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
   }
 
   // --- Hover translation tooltip -------------------------------------------
-  let hoverTimer = null;
   let tipWord = null; // the .word__btn whose tooltip is showing
 
   function showWordTip(wordBtn) {
@@ -153,24 +152,19 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
     if (!word || !line) return;
 
     tipWord = wordBtn;
-    // Short delay so sweeping the mouse across the line doesn't fire a request per word.
-    hoverTimer = setTimeout(() => {
-      const tip = el("span", "word__tip", "…");
-      tip.setAttribute("role", "tooltip");
-      wordBtn.parentElement.append(tip);
+    const tip = el("span", "word__tip", "…");
+    tip.setAttribute("role", "tooltip");
+    wordBtn.parentElement.append(tip);
 
-      post("/translate", { line, target_word: word })
-        .then((body) => { tip.textContent = body.translated_word; })
-        .catch((error) => {
-          tip.textContent = error.message;
-          tip.classList.add("word__tip--error");
-        });
-    }, 150);
+    post("/translate", { line, target_word: word })
+      .then((body) => { tip.textContent = body.translated_word; })
+      .catch((error) => {
+        tip.textContent = error.message;
+        tip.classList.add("word__tip--error");
+      });
   }
 
   function hideWordTip() {
-    clearTimeout(hoverTimer);
-    hoverTimer = null;
     tipWord?.parentElement?.querySelector(".word__tip")?.remove();
     tipWord = null;
   }
@@ -219,6 +213,7 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
 
     post("/define", { line, target_word: word })
       .then(({ translation, definition }) => {
+        saveWord({ word, translation, definition, line, video_id: videoId });
         if (token !== cardToken) return;
         const ask = el("button", "wordcard__ask", "Explain in Context");
         ask.type = "button";
@@ -253,6 +248,21 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
         if (token !== cardToken) return;
         renderCardError("In context", quote(), error.message, showLineExplanation);
       });
+  }
+
+  // Record the click in the backend's saved-words database. Not cached, so
+  // every click counts. Saving is best-effort: a failure shouldn't disturb the card.
+  function saveWord(entry) {
+    saveToBackend("/words", entry);
+  }
+
+  // Best-effort POST for history/records: failures are ignored.
+  function saveToBackend(path, payload) {
+    fetch(apiBase + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
   }
 
   // --- Sync with the video -------------------------------------------------
@@ -303,6 +313,7 @@ export function createPlayer({ videoId, lines: transcriptLines, apiBase }) {
             titleEl.textContent = title;
             document.title = `${title} · Florecer`;
           }
+          saveToBackend("/videos", { video_id: videoId, title: title || "" });
         },
         onStateChange: (e) => {
           if (e.data === YT.PlayerState.PLAYING) startSync();
